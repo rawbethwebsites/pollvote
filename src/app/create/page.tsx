@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useMutation } from 'convex/react'
 import { api } from '../../../convex/_generated/api'
 import { draftProblem, errorText, hostPath, saveHostPoll } from '@/lib/polls'
+import { column, FitPages, screen } from '@/components/OnePage'
 
 export default function CreatePoll() {
   const router = useRouter()
@@ -16,10 +17,12 @@ export default function CreatePoll() {
   const [duration, setDuration] = useState<number | null>(5)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
+  const [show, setShow] = useState<{ block: number }>()
   const createPoll = useMutation(api.polls.create)
 
   const addQuestion = () => {
     setQuestions([...questions, { text: '', options: ['', ''] }])
+    setShow({ block: questions.length + 1 })
   }
 
   const removeQuestion = (index: number) => {
@@ -59,7 +62,7 @@ export default function CreatePoll() {
   const handleSubmit = async () => {
     const problem = draftProblem(title, questions)
     setError(problem)
-    if (problem) return
+    if (problem) return setShow({ block: Number(problem.match(/^Question (\d+)/)?.[1] ?? 0) })
     setIsLoading(true)
     try {
       const poll = await createPoll({ title, questions, isAnonymous, minutes: duration })
@@ -72,11 +75,11 @@ export default function CreatePoll() {
   }
 
   return (
-    <div className="min-h-screen py-12 px-4" style={{ backgroundColor: 'var(--bg)' }}>
-      <div className="max-w-2xl mx-auto">
+    <div className={`min-h-screen py-12 px-4 ${screen}`} style={{ backgroundColor: 'var(--bg)' }}>
+      <div className={`max-w-2xl mx-auto ${column}`}>
         <button
           onClick={() => router.push('/')}
-          className="mb-8 flex items-center gap-2"
+          className="mb-8 flex items-center gap-2 max-sm:mb-0 max-sm:min-h-10 max-sm:self-start"
           style={{ color: 'var(--text-muted)' }}
           onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text)'}
           onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
@@ -84,11 +87,11 @@ export default function CreatePoll() {
           <span>←</span> Back
         </button>
 
-        <h1 className="text-3xl font-bold mb-8" style={{ color: 'var(--text)' }}>Create a Poll</h1>
+        <h1 className="text-3xl font-bold mb-8 max-sm:mb-0 max-sm:text-xl" style={{ color: 'var(--text)' }}>Create a Poll</h1>
 
-        <div className="space-y-6">
+        <FitPages label="Poll" show={show} className="space-y-6">
           {/* Title */}
-          <div className="rounded-2xl shadow-lg p-8" style={{ backgroundColor: 'var(--surface)' }}>
+          <div className="rounded-2xl shadow-lg p-8 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
             <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text)' }}>Poll Title</label>
             <input
               type="text"
@@ -101,10 +104,9 @@ export default function CreatePoll() {
           </div>
 
           {/* Questions */}
-          <div className="space-y-4">
             {questions.map((question, qIndex) => (
-              <div key={qIndex} className="rounded-2xl shadow-lg p-6" style={{ backgroundColor: 'var(--surface)' }}>
-                <div className="flex justify-between items-start mb-4">
+              <div key={qIndex} className="rounded-2xl shadow-lg p-6 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
+                <div className="flex justify-between items-start mb-4 max-sm:mb-2">
                   <span className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Question {qIndex + 1}</span>
                   {questions.length > 1 && (
                     <button
@@ -125,13 +127,13 @@ export default function CreatePoll() {
                   value={question.text}
                   onChange={(e) => updateQuestionText(qIndex, e.target.value)}
                   placeholder="Enter your question"
-                  className="w-full px-4 py-3 rounded-xl focus:outline-none focus:ring-2 mb-4"
+                  className="w-full px-4 py-3 rounded-xl focus:outline-none focus:ring-2 mb-4 max-sm:mb-2 max-sm:py-2"
                   style={{ borderColor: 'var(--border)', borderWidth: '1px', borderStyle: 'solid', backgroundColor: 'var(--bg)', color: 'var(--text)' }}
                 />
 
-                <div className="space-y-2">
+                <div className={`space-y-2 ${question.options.length > 4 ? 'max-sm:grid max-sm:grid-cols-2 max-sm:gap-2 max-sm:space-y-0' : ''}`}>
                   {question.options.map((option, oIndex) => (
-                    <div key={oIndex} className="flex gap-2">
+                    <div key={oIndex} className="flex gap-2 max-sm:min-w-0">
                       <input
                         type="text"
                         value={option}
@@ -170,7 +172,6 @@ export default function CreatePoll() {
                 )}
               </div>
             ))}
-          </div>
 
           <button
             type="button"
@@ -184,7 +185,7 @@ export default function CreatePoll() {
           </button>
 
           {/* Settings */}
-          <div className="rounded-2xl shadow-lg p-8 space-y-6" style={{ backgroundColor: 'var(--surface)' }}>
+          <div className="rounded-2xl shadow-lg p-8 space-y-6 max-sm:space-y-3 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
             <div>
               <label className="block text-sm font-medium mb-3" style={{ color: 'var(--text)' }}>Poll Duration</label>
               <div className="flex flex-wrap gap-2">
@@ -193,7 +194,7 @@ export default function CreatePoll() {
                     key={mins}
                     type="button"
                     onClick={() => setDuration(mins)}
-                    className="px-4 py-2 rounded-xl border-2 transition-all"
+                    className="px-4 py-2 rounded-xl border-2 transition-all max-sm:px-3"
                     style={duration === mins
                       ? { borderColor: 'var(--primary)', backgroundColor: 'var(--primary)', color: 'white' }
                       : { borderColor: 'var(--border)', color: 'var(--text-muted)' }
@@ -207,7 +208,7 @@ export default function CreatePoll() {
                 <button
                   type="button"
                   onClick={() => setDuration(null)}
-                  className="px-4 py-2 rounded-xl border-2 transition-all"
+                  className="px-4 py-2 rounded-xl border-2 transition-all max-sm:px-3"
                   style={duration === null
                     ? { borderColor: 'var(--primary)', backgroundColor: 'var(--primary)', color: 'white' }
                     : { borderColor: 'var(--border)', color: 'var(--text-muted)' }
@@ -235,19 +236,20 @@ export default function CreatePoll() {
             </div>
           </div>
 
-          {error && <p role="alert" className="text-center" style={{ color: 'var(--error)' }}>{error}</p>}
+          </FitPages>
+
+          {error && <p role="alert" className="text-center max-sm:text-sm sm:mt-6" style={{ color: 'var(--error)' }}>{error}</p>}
 
           <button
             onClick={handleSubmit}
             disabled={isLoading}
-            className="w-full py-4 px-6 font-semibold rounded-xl transition-colors"
+            className="w-full shrink-0 py-4 px-6 font-semibold rounded-xl transition-colors max-sm:py-3 sm:mt-6"
             style={{ backgroundColor: 'var(--primary)', color: 'white' }}
             onMouseEnter={(e) => { if (!isLoading && title.trim()) e.currentTarget.style.backgroundColor = 'var(--primary-hover)'; }}
             onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'var(--primary)'}
           >
             {isLoading ? 'Creating...' : 'Create Poll'}
           </button>
-        </div>
       </div>
     </div>
   )

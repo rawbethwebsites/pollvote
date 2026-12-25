@@ -2,13 +2,20 @@
 
 import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Poll, checkPollExpiry, closePoll, updatePoll, buildVoteUrl, buildResultsUrl, saveHostPoll } from '@/lib/polls'
+import { useMutation, useQuery } from 'convex/react'
+import { api } from '../../../convex/_generated/api'
+import { draftProblem, errorText, getHostPolls, hostPath, resultsUrl, saveHostPoll, voteUrl } from '@/lib/polls'
+import { Countdown, Loading, Message, NoPoll, Results, Status } from '@/components/PollParts'
 
 function HostContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [poll, setPoll] = useState<Poll | null>(null)
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
+  const code = searchParams.get('id')
+  const [hostKey, setHostKey] = useState<string | null>(null)
+  const poll = useQuery(api.polls.host, code && hostKey ? { code, hostKey } : 'skip')
+  const editPoll = useMutation(api.polls.edit)
+  const closePoll = useMutation(api.polls.close)
+  const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState('')
@@ -17,81 +24,29 @@ function HostContent() {
   const [editError, setEditError] = useState('')
   const [showShareModal, setShowShareModal] = useState(false)
 
-  // Load poll from URL
+  // The host key comes from the private link, or from this browser if it made the poll.
   useEffect(() => {
-    const encoded = searchParams.get('p')
-    if (encoded) {
-      try {
-        const decoded = JSON.parse(atob(encoded))
-        setPoll(checkPollExpiry(decoded))
-      } catch {
-        router.push('/')
-      }
-    } else {
-      router.push('/')
-    }
-  }, [searchParams, router])
+    setHostKey(window.location.hash.slice(1) || getHostPolls().find(p => p.code === code)?.hostKey || '')
+  }, [code])
 
-  // Timer and auto-expiry check
   useEffect(() => {
-    if (!poll) return
+    if (poll && hostKey) saveHostPoll({ code: poll.code, hostKey, title: poll.title })
+  }, [poll?.code, poll?.title, hostKey])
 
-    const tick = () => {
-      setPoll(current => {
-        if (!current) return null
-        const updated = checkPollExpiry(current)
-        setRemainingSeconds(
-          updated.isActive && updated.endsAt
-            ? Math.max(0, Math.floor((new Date(updated.endsAt).getTime() - Date.now()) / 1000))
-            : null
-        )
-        return updated
-      })
+  const handleClose = async () => {
+    if (!code || !hostKey || !confirm('Close this poll? Nobody will be able to vote after this.')) return
+    try {
+      await closePoll({ code, hostKey })
+    } catch (reason) {
+      setError(errorText(reason))
     }
-
-    tick()
-    const interval = setInterval(tick, 1000)
-    return () => clearInterval(interval)
-  }, [poll])
-
-  const handleClose = () => {
-    if (!poll) return
-    const closed = closePoll(poll)
-    setPoll(closed)
-    saveHostPoll(closed)
   }
 
   const copyToClipboard = (text: string, type: string) => {
-    navigator.clipboard.writeText(text)
-    setCopied(type)
-    setTimeout(() => setCopied(''), 2000)
-  }
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
-
-  const getResults = () => {
-    if (!poll) return { questionResults: [], totalVotes: 0 }
-    const questionResults = poll.questions.map(q => {
-      const totalVotes = Object.values(poll.votes[q.id] || {}).flat().length
-      return {
-        questionId: q.id,
-        questionText: q.text,
-        results: (q.options || []).map(opt => ({
-          option: opt,
-          count: poll.votes[q.id]?.[opt]?.length || 0,
-          percentage: totalVotes === 0 ? 0 : Math.round(((poll.votes[q.id]?.[opt]?.length || 0) / totalVotes) * 100)
-        })),
-        totalVotes
-      }
-    })
-    return {
-      questionResults,
-      totalVotes: questionResults.reduce((sum, q) => sum + q.totalVotes, 0)
-    }
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(type)
+      setTimeout(() => setCopied(''), 2000)
+    }, () => setError('Copying is blocked here. Press and hold the link to copy it.'))
   }
 
   const startEditing = () => {
@@ -135,42 +90,32 @@ function HostContent() {
     }
   }
 
-  const saveEdits = () => {
-    if (!poll || !editTitle.trim()) return
-
-    const validQuestions = editQuestions.filter(q =>
-      q.text.trim() && q.options.filter(o => o.trim()).length >= 2
-    )
-
-    if (validQuestions.length === 0) {
-      setEditError('At least one question with 2+ options required')
-      return
+  const saveEdits = async () => {
+    if (!code || !hostKey) return
+    const problem = draftProblem(editTitle, editQuestions)
+    setEditError(problem)
+    if (problem) return
+    setIsSaving(true)
+    try {
+      await editPoll({ code, hostKey, title: editTitle, questions: editQuestions })
+      setIsEditing(false)
+    } catch (reason) {
+      setEditError(errorText(reason))
+    } finally {
+      setIsSaving(false)
     }
-
-    const updated = updatePoll(poll, editTitle.trim(), validQuestions)
-    if (!updated) {
-      setEditError('Cannot edit - votes already exist')
-      return
-    }
-
-    setPoll(updated)
-    saveHostPoll(updated)
-    setIsEditing(false)
-    setEditError('')
   }
 
-  if (!poll) {
-    return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg)' }}>
-        <div style={{ color: 'var(--text-muted)' }}>Loading...</div>
-      </div>
-    )
-  }
+  if (!code) return <NoPoll oldLink={searchParams.has('p')} />
+  if (hostKey === '') return <Message title="Host link needed" text="Open this poll in the browser that made it, or use the private host link." />
+  if (hostKey === null || poll === undefined) return <Loading />
+  if (!poll) return <NoPoll />
 
-  const { questionResults, totalVotes } = getResults()
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : ''
-  const voteLink = buildVoteUrl(baseUrl, poll)
-  const resultsLink = buildResultsUrl(baseUrl, poll)
+  const links = [
+    { id: 'vote', label: 'Voting link', url: voteUrl(poll.code) },
+    { id: 'results', label: 'Results link', url: resultsUrl(poll.code) },
+    { id: 'host', label: 'Your private host link (do not share)', url: window.location.origin + hostPath({ code: poll.code, hostKey }) },
+  ]
 
   // Edit Mode
   if (isEditing) {
@@ -215,7 +160,7 @@ function HostContent() {
                         type="text"
                         value={option}
                         onChange={(e) => updateEditOption(qIndex, oIndex, e.target.value)}
-                        className="flex-1 px-4 py-2 rounded-xl focus:outline-none focus:ring-2"
+                        className="flex-1 min-w-0 px-4 py-2 rounded-xl focus:outline-none focus:ring-2"
                         style={{ borderColor: 'var(--border)', borderWidth: '1px', borderStyle: 'solid', backgroundColor: 'var(--bg)', color: 'var(--text)' }}
                       />
                       {question.options.length > 2 && (
@@ -240,6 +185,7 @@ function HostContent() {
 
             <button
               onClick={saveEdits}
+              disabled={isSaving}
               className="w-full py-4 px-6 font-semibold rounded-xl transition-colors"
               style={{ backgroundColor: 'var(--primary)', color: 'white' }}
               onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--primary-hover)'}
@@ -264,26 +210,13 @@ function HostContent() {
         </button>
 
         {/* Header */}
-        <div className="rounded-2xl shadow-lg p-8 mb-6" style={{ backgroundColor: 'var(--surface)' }}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              {poll.isActive ? (
-                <div className="px-3 py-1 text-sm font-medium rounded-full" style={{ backgroundColor: 'var(--success)', color: 'white' }}>Live</div>
-              ) : (
-                <div className="px-3 py-1 text-sm font-medium rounded-full" style={{ backgroundColor: 'var(--text-muted)', color: 'white' }}>Closed</div>
-              )}
-              <h1 className="text-2xl font-bold" style={{ color: 'var(--text)' }}>{poll.title}</h1>
-            </div>
-            {remainingSeconds !== null && remainingSeconds > 0 && poll.isActive && (
-              <div className="font-mono font-bold px-4 py-2 rounded-xl" style={{ backgroundColor: 'var(--primary)', color: 'white' }}>
-                {formatTime(remainingSeconds)}
-              </div>
-            )}
-          </div>
+        <div className="rounded-2xl shadow-lg p-6 sm:p-8 mb-6" style={{ backgroundColor: 'var(--surface)' }}>
+          <div className="flex items-center justify-between mb-3 min-h-10"><Status poll={poll} /><Countdown poll={poll} /></div>
+          <h1 className="text-2xl font-bold mb-4 break-words" style={{ color: 'var(--text)' }}>{poll.title}</h1>
 
           <div className="rounded-xl p-6 text-center mb-6" style={{ backgroundColor: 'var(--bg)' }}>
-            <p className="text-sm mb-2" style={{ color: 'var(--text-muted)' }}>Poll ID</p>
-            <p className="text-4xl font-mono font-bold tracking-wider" style={{ color: 'var(--primary)' }}>{poll.id}</p>
+            <p className="text-sm mb-2" style={{ color: 'var(--text-muted)' }}>Poll code</p>
+            <p className="text-4xl font-mono font-bold tracking-wider" style={{ color: 'var(--primary)' }}>{poll.code}</p>
           </div>
 
           <div className="flex gap-3">
@@ -296,7 +229,7 @@ function HostContent() {
             >
               Share Poll
             </button>
-            {poll.isActive && (
+            {poll.isActive && poll.totalVotes === 0 && (
               <button
                 onClick={startEditing}
                 className="px-6 py-3 font-medium rounded-xl transition-colors"
@@ -309,6 +242,8 @@ function HostContent() {
             )}
           </div>
         </div>
+
+        {error && <p role="alert" className="mb-6 text-center" style={{ color: 'var(--error)' }}>{error}</p>}
 
         {/* Share Modal */}
         {showShareModal && (
@@ -323,79 +258,30 @@ function HostContent() {
               </div>
 
               <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text)' }}>Voting link</label>
-                  <div className="flex gap-2">
-                    <input type="text" value={voteLink} readOnly className="flex-1 px-4 py-3 rounded-xl text-sm font-mono" style={{ borderColor: 'var(--border)', borderWidth: '1px', borderStyle: 'solid', backgroundColor: 'var(--bg)', color: 'var(--text)' }} />
-                    <button
-                      onClick={() => copyToClipboard(voteLink, 'vote')}
-                      className="px-6 py-3 font-semibold rounded-xl"
-                      style={{ backgroundColor: 'var(--primary)', color: 'white' }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--primary-hover)'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'var(--primary)'}
-                    >
-                      {copied === 'vote' ? 'Copied!' : 'Copy'}
-                    </button>
+                {links.map(link => (
+                  <div key={link.id}>
+                    <label htmlFor={`link-${link.id}`} className="block text-sm font-medium mb-2" style={{ color: 'var(--text)' }}>{link.label}</label>
+                    <div className="flex gap-2">
+                      <input id={`link-${link.id}`} value={link.url} readOnly className="flex-1 min-w-0 px-4 py-3 rounded-xl border text-sm font-mono" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)', color: 'var(--text)' }} />
+                      <button onClick={() => copyToClipboard(link.url, link.id)} className="px-4 py-3 font-semibold rounded-xl" style={{ backgroundColor: 'var(--primary)', color: 'white' }}>
+                        {copied === link.id ? 'Copied!' : 'Copy'}
+                      </button>
+                    </div>
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text)' }}>Results link</label>
-                  <div className="flex gap-2">
-                    <input type="text" value={resultsLink} readOnly className="flex-1 px-4 py-3 rounded-xl text-sm font-mono" style={{ borderColor: 'var(--border)', borderWidth: '1px', borderStyle: 'solid', backgroundColor: 'var(--bg)', color: 'var(--text)' }} />
-                    <button
-                      onClick={() => copyToClipboard(resultsLink, 'results')}
-                      className="px-6 py-3 font-medium rounded-xl"
-                      style={{ borderColor: 'var(--border)', borderWidth: '1px', borderStyle: 'solid', color: 'var(--text)' }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg)'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'var(--surface)'}
-                    >
-                      {copied === 'results' ? 'Copied!' : 'Copy'}
-                    </button>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           </div>
         )}
 
-        {/* Results */}
-        <div className="space-y-6">
-          {questionResults.map((qr, qIndex) => {
-            const maxCount = Math.max(...qr.results.map(r => r.count), 1)
-            return (
-              <div key={qr.questionId} className="rounded-2xl shadow-lg p-8" style={{ backgroundColor: 'var(--surface)' }}>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold" style={{ color: 'var(--text)' }}>Q{qIndex + 1}: {qr.questionText}</h2>
-                  <div className="text-center">
-                    <div className="text-2xl font-bold" style={{ color: 'var(--primary)' }}>{qr.totalVotes}</div>
-                    <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{qr.totalVotes === 1 ? 'vote' : 'votes'}</div>
-                  </div>
-                </div>
-                <div className="space-y-3">
-                  {qr.results.map((result) => (
-                    <div key={result.option}>
-                      <div className="flex justify-between mb-1">
-                        <span style={{ color: 'var(--text)' }}>{result.option}</span>
-                        <span className="text-sm" style={{ color: 'var(--text-muted)' }}>{result.count} ({result.percentage}%)</span>
-                      </div>
-                      <div className="h-6 rounded-lg overflow-hidden" style={{ backgroundColor: 'var(--bg)' }}>
-                        <div className="h-full rounded-lg" style={{ backgroundColor: 'var(--primary)', width: `${(result.count / maxCount) * 100}%` }}></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )
-          })}
-        </div>
+        <Results poll={poll} voters={poll.voters} />
 
         {/* Footer */}
         <div className="mt-6 rounded-2xl shadow-lg p-8" style={{ backgroundColor: 'var(--surface)' }}>
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Total votes</p>
-              <p className="text-3xl font-bold" style={{ color: 'var(--primary)' }}>{totalVotes}</p>
+              <p className="text-3xl font-bold" style={{ color: 'var(--primary)' }}>{poll.totalVotes}</p>
             </div>
             {poll.isActive && (
               <button onClick={handleClose} className="px-6 py-3 font-medium rounded-xl"
@@ -415,9 +301,5 @@ function HostContent() {
 }
 
 export default function HostPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-bg flex items-center justify-center"><div className="text-text-muted">Loading...</div></div>}>
-      <HostContent />
-    </Suspense>
-  )
+  return <Suspense fallback={<Loading />}><HostContent /></Suspense>
 }

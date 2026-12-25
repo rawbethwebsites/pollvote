@@ -1,201 +1,57 @@
-// Poll types
-export interface Question {
-  id: string
-  text: string
-  options: string[]
-}
+import type { FunctionReturnType } from 'convex/server'
+import { ConvexError } from 'convex/values'
+import { api } from '../../convex/_generated/api'
 
-export interface Poll {
-  id: string
-  title: string
-  questions: Question[]
-  createdAt: string
-  endsAt: string | null
-  isActive: boolean
-  isAnonymous: boolean
-  votes: Record<string, Record<string, string[]>> // questionId -> option -> voter names
-}
+export type Poll = NonNullable<FunctionReturnType<typeof api.polls.get>>
+export type DraftQuestion = { text: string; options: string[] }
+export type HostPoll = { code: string; hostKey: string; title: string }
 
-export interface PollLink {
-  poll: Poll
-  type: 'host' | 'vote' | 'results'
-}
+const HOST_POLLS_KEY = 'pollvote_host_polls_v2'
+const VOTER_KEY = 'pollvote_voter'
 
-// Generate IDs
-export function generateId(): string {
-  return Math.random().toString(36).substring(2, 8).toUpperCase()
-}
+export const voteUrl = (code: string) => `${window.location.origin}/vote?id=${code}`
+export const resultsUrl = (code: string) => `${window.location.origin}/results?id=${code}`
+// The key sits after the #, which browsers never send to a server.
+export const hostPath = (poll: { code: string; hostKey: string }) => `/host?id=${poll.code}#${poll.hostKey}`
 
-export function generateQuestionId(): string {
-  return Math.random().toString(36).substring(2, 6)
-}
-
-// Encode/decode poll to URL-safe base64
-export function encodePoll(poll: Poll): string {
-  const json = JSON.stringify(poll)
-  // Use base64url encoding (URL-safe)
-  return btoa(encodeURIComponent(json).replace(/%([0-9A-F]{2})/g, (_, p1) => String.fromCharCode(parseInt(p1, 16))))
-}
-
-export function decodePoll(encoded: string): Poll | null {
+export function getHostPolls(): HostPoll[] {
   try {
-    const json = decodeURIComponent(atob(encoded))
-    return JSON.parse(json)
-  } catch {
-    return null
-  }
-}
-
-// Build URLs
-export function buildVoteUrl(baseUrl: string, poll: Poll): string {
-  return `${baseUrl}/vote?p=${encodePoll(poll)}`
-}
-
-export function buildResultsUrl(baseUrl: string, poll: Poll): string {
-  return `${baseUrl}/results?p=${encodePoll(poll)}`
-}
-
-export function buildHostUrl(baseUrl: string, poll: Poll): string {
-  return `${baseUrl}/host?p=${encodePoll(poll)}`
-}
-
-// Create a new poll
-export function createPoll(
-  title: string,
-  questions: { text: string; options: string[] }[],
-  isAnonymous: boolean,
-  durationMinutes: number | null
-): Poll {
-  const id = generateId()
-  const endsAt = durationMinutes
-    ? new Date(Date.now() + durationMinutes * 60 * 1000).toISOString()
-    : null
-
-  const pollQuestions: Question[] = questions.map(q => ({
-    id: generateQuestionId(),
-    text: q.text,
-    options: q.options
-  }))
-
-  const votes: Record<string, Record<string, string[]>> = {}
-  for (const q of pollQuestions) {
-    votes[q.id] = Object.fromEntries(q.options.map(opt => [opt, []]))
-  }
-
-  return {
-    id,
-    title,
-    questions: pollQuestions,
-    createdAt: new Date().toISOString(),
-    endsAt,
-    isActive: true,
-    isAnonymous,
-    votes
-  }
-}
-
-// Vote on a question
-export function castVote(poll: Poll, questionId: string, option: string, voterName: string): Poll {
-  if (!poll.isActive) return poll
-  if (poll.endsAt && new Date(poll.endsAt) <= new Date()) {
-    return { ...poll, isActive: false }
-  }
-
-  if (!poll.votes[questionId]?.[option]) return poll
-  if (poll.votes[questionId][option].includes(voterName)) return poll
-
-  const newVotes = { ...poll.votes }
-  newVotes[questionId] = { ...newVotes[questionId] }
-  newVotes[questionId][option] = [...newVotes[questionId][option], voterName]
-
-  return { ...poll, votes: newVotes }
-}
-
-// Close poll
-export function closePoll(poll: Poll): Poll {
-  return { ...poll, isActive: false }
-}
-
-// Update poll (before votes)
-export function updatePoll(poll: Poll, title: string, questions: { text: string; options: string[] }[]): Poll | null {
-  const hasVotes = Object.values(poll.votes).some(v => Object.values(v).some(arr => arr.length > 0))
-  if (hasVotes) return null
-
-  const newQuestions: Question[] = questions.map(q => ({
-    id: generateQuestionId(),
-    text: q.text,
-    options: q.options
-  }))
-
-  const newVotes: Record<string, Record<string, string[]>> = {}
-  for (const q of newQuestions) {
-    newVotes[q.id] = Object.fromEntries(q.options.map(opt => [opt, []]))
-  }
-
-  return {
-    ...poll,
-    title,
-    questions: newQuestions,
-    votes: newVotes
-  }
-}
-
-// Get results summary
-export function getResults(poll: Poll) {
-  let remainingSeconds: number | null = null
-  if (poll.endsAt && poll.isActive) {
-    remainingSeconds = Math.max(0, Math.floor((new Date(poll.endsAt).getTime() - Date.now()) / 1000))
-  }
-
-  const questionResults = poll.questions.map(q => {
-    const totalVotes = Object.values(poll.votes[q.id] || {}).flat().length
-    return {
-      questionId: q.id,
-      questionText: q.text,
-      results: (q.options || []).map(opt => ({
-        option: opt,
-        count: poll.votes[q.id]?.[opt]?.length || 0,
-        percentage: totalVotes === 0 ? 0 : Math.round(((poll.votes[q.id]?.[opt]?.length || 0) / totalVotes) * 100)
-      })),
-      totalVotes
-    }
-  })
-
-  const totalVotesAll = questionResults.reduce((sum, q) => sum + q.totalVotes, 0)
-
-  return { poll, questionResults, totalVotes: totalVotesAll, remainingSeconds }
-}
-
-// LocalStorage for host's polls
-const HOST_POLLS_KEY = 'pollvote_host_polls'
-
-export function getHostPolls(): Poll[] {
-  if (typeof window === 'undefined') return []
-  try {
-    const stored = localStorage.getItem(HOST_POLLS_KEY)
-    return stored ? JSON.parse(stored) : []
+    return JSON.parse(localStorage.getItem(HOST_POLLS_KEY) || '[]')
   } catch {
     return []
   }
 }
 
-export function saveHostPoll(poll: Poll): void {
-  if (typeof window === 'undefined') return
-  const polls = getHostPolls().filter(p => p.id !== poll.id)
-  polls.unshift(poll) // Most recent first
-  localStorage.setItem(HOST_POLLS_KEY, JSON.stringify(polls.slice(0, 50))) // Keep last 50
-}
-
-export function deleteHostPoll(pollId: string): void {
-  if (typeof window === 'undefined') return
-  const polls = getHostPolls().filter(p => p.id !== pollId)
-  localStorage.setItem(HOST_POLLS_KEY, JSON.stringify(polls))
-}
-
-// Check if poll is expired and close it
-export function checkPollExpiry(poll: Poll): Poll {
-  if (poll.isActive && poll.endsAt && new Date(poll.endsAt) <= new Date()) {
-    return { ...poll, isActive: false }
+export function saveHostPoll(poll: HostPoll) {
+  try {
+    localStorage.setItem(HOST_POLLS_KEY, JSON.stringify([poll, ...getHostPolls().filter(p => p.code !== poll.code)].slice(0, 50)))
+  } catch {
+    // private browsing: the host link still works
   }
-  return poll
+}
+
+let memoryVoter = ''
+export function voterId(): string {
+  try {
+    const saved = localStorage.getItem(VOTER_KEY)
+    if (saved) return saved
+  } catch {}
+  memoryVoter ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+  try { localStorage.setItem(VOTER_KEY, memoryVoter) } catch {}
+  return memoryVoter
+}
+
+export const errorText = (error: unknown) =>
+  error instanceof ConvexError ? String(error.data) : 'That did not go through. Check your connection and try again.'
+
+/** First thing wrong with a poll being written, or '' when it is ready. */
+export function draftProblem(title: string, questions: DraftQuestion[]): string {
+  if (!title.trim()) return 'Give the poll a title.'
+  for (const [i, q] of questions.entries()) {
+    const options = q.options.map(o => o.trim().toLowerCase()).filter(Boolean)
+    if (!q.text.trim()) return `Question ${i + 1} is empty.`
+    if (options.length < 2) return `Question ${i + 1} needs at least 2 options.`
+    if (new Set(options).size !== options.length) return `Question ${i + 1} has the same option twice.`
+  }
+  return ''
 }

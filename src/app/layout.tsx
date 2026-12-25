@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import './globals.css'
 import ThemeToggle from '@/components/ThemeToggle'
+import Providers from '@/components/Providers'
 
 export const metadata: Metadata = {
   title: 'PollVote — Real-time Voting',
@@ -16,7 +17,7 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <ThemeToggle />
-        {children}
+        <Providers>{children}</Providers>
       </body>
     </html>
   )

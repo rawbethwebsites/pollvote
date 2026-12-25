@@ -2,7 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createPoll, saveHostPoll, buildHostUrl } from '@/lib/polls'
+import { useMutation } from 'convex/react'
+import { api } from '../../../convex/_generated/api'
+import { draftProblem, errorText, hostPath, saveHostPoll } from '@/lib/polls'
 
 export default function CreatePoll() {
   const router = useRouter()
@@ -13,6 +15,8 @@ export default function CreatePoll() {
   const [isAnonymous, setIsAnonymous] = useState(false)
   const [duration, setDuration] = useState<number | null>(5)
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState('')
+  const createPoll = useMutation(api.polls.create)
 
   const addQuestion = () => {
     setQuestions([...questions, { text: '', options: ['', ''] }])
@@ -53,32 +57,18 @@ export default function CreatePoll() {
   }
 
   const handleSubmit = async () => {
-    if (!title.trim()) return
-
-    const validQuestions = questions.filter(q =>
-      q.text.trim() && q.options.filter(o => o.trim()).length >= 2
-    )
-
-    if (validQuestions.length === 0) return
-
+    const problem = draftProblem(title, questions)
+    setError(problem)
+    if (problem) return
     setIsLoading(true)
-
-    const poll = createPoll(
-      title.trim(),
-      validQuestions.map(q => ({
-        text: q.text.trim(),
-        options: q.options.filter(o => o.trim())
-      })),
-      isAnonymous,
-      duration
-    )
-
-    // Save to localStorage
-    saveHostPoll(poll)
-
-    // Navigate to host dashboard
-    const encoded = btoa(JSON.stringify(poll))
-    router.push(`/host?p=${encoded}`)
+    try {
+      const poll = await createPoll({ title, questions, isAnonymous, minutes: duration })
+      saveHostPoll({ ...poll, title: title.trim() })
+      router.push(hostPath(poll))
+    } catch (reason) {
+      setError(errorText(reason))
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -147,7 +137,8 @@ export default function CreatePoll() {
                         value={option}
                         onChange={(e) => updateOption(qIndex, oIndex, e.target.value)}
                         placeholder={`Option ${oIndex + 1}`}
-                        className="flex-1 px-4 py-2 rounded-xl focus:outline-none focus:ring-2"
+                        aria-label={`Question ${qIndex + 1}, option ${oIndex + 1}`}
+                        className="flex-1 min-w-0 px-4 py-2 rounded-xl focus:outline-none focus:ring-2"
                         style={{ borderColor: 'var(--border)', borderWidth: '1px', borderStyle: 'solid', backgroundColor: 'var(--bg)', color: 'var(--text)' }}
                       />
                       {question.options.length > 2 && (
@@ -158,7 +149,7 @@ export default function CreatePoll() {
                           onMouseEnter={(e) => e.currentTarget.style.color = 'var(--error)'}
                           onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                         >
-                          ×
+                          <span aria-label="Remove option" className="px-2 text-xl">×</span>
                         </button>
                       )}
                     </div>
@@ -244,9 +235,11 @@ export default function CreatePoll() {
             </div>
           </div>
 
+          {error && <p role="alert" className="text-center" style={{ color: 'var(--error)' }}>{error}</p>}
+
           <button
             onClick={handleSubmit}
-            disabled={isLoading || !title.trim()}
+            disabled={isLoading}
             className="w-full py-4 px-6 font-semibold rounded-xl transition-colors"
             style={{ backgroundColor: 'var(--primary)', color: 'white' }}
             onMouseEnter={(e) => { if (!isLoading && title.trim()) e.currentTarget.style.backgroundColor = 'var(--primary-hover)'; }}

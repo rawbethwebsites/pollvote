@@ -6,6 +6,7 @@ import { useMutation, useQuery } from 'convex/react'
 import { api } from '../../../convex/_generated/api'
 import { errorText, voterId } from '@/lib/polls'
 import { Countdown, Loading, Message, NoPoll, Status } from '@/components/PollParts'
+import { FitPages, screen } from '@/components/OnePage'
 
 const button = 'w-full py-4 px-6 font-semibold rounded-xl transition-opacity disabled:opacity-50'
 const primary = { backgroundColor: 'var(--primary)', color: 'white' }
@@ -64,23 +65,23 @@ function VoteContent() {
   }
 
   return (
-    <div className="min-h-screen pt-20 pb-12 px-4" style={{ backgroundColor: 'var(--bg)' }}>
-      <div className="max-w-xl mx-auto rounded-2xl shadow-lg p-6 sm:p-8" style={{ backgroundColor: 'var(--surface)' }}>
-        <div className="flex items-center gap-3 mb-6 min-h-10">
+    <div className={`min-h-screen pt-20 pb-12 px-4 ${screen} max-sm:!pt-16`} style={{ backgroundColor: 'var(--bg)' }}>
+      <div className="max-w-xl mx-auto rounded-2xl shadow-lg p-6 sm:p-8 max-sm:flex max-sm:max-h-full max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:flex-col max-sm:p-4" style={{ backgroundColor: 'var(--surface)' }}>
+        <div className="flex items-center gap-3 mb-6 min-h-10 max-sm:mb-2">
           <Status poll={poll} />
           <span className="text-sm flex-1" style={{ color: 'var(--text-muted)' }}>Question {index + 1} of {poll.questions.length}</span>
           <Countdown poll={poll} />
         </div>
-        <h1 className="text-2xl font-bold mb-2 break-words" style={{ color: 'var(--text)' }}>{poll.title}</h1>
-        <p className="mb-6" style={{ color: 'var(--text-muted)' }}>{poll.isAnonymous ? 'Your vote is anonymous.' : <>Voting as <span className="font-medium" style={{ color: 'var(--text)' }}>{name}</span></>}</p>
-        <h2 className="text-xl font-semibold mb-6 break-words" style={{ color: 'var(--text)' }}>{question.text}</h2>
-        <div className="space-y-3 mb-8">
+        <h1 className="text-2xl font-bold mb-2 break-words max-sm:mb-0 max-sm:text-base" style={{ color: 'var(--text)' }}>{poll.title}</h1>
+        <p className="mb-6 max-sm:mb-2 max-sm:text-sm" style={{ color: 'var(--text-muted)' }}>{poll.isAnonymous ? 'Your vote is anonymous.' : <>Voting as <span className="font-medium" style={{ color: 'var(--text)' }}>{name}</span></>}</p>
+        <h2 className="text-xl font-semibold mb-6 break-words max-sm:mb-3 max-sm:text-lg" style={{ color: 'var(--text)' }}>{question.text}</h2>
+        <FitPages label="Options" from={question.id} className="space-y-3 mb-8">
           {question.options.map((option, i) => (
-            <button key={i} aria-pressed={choice === i} onClick={() => setPicked({ question: question.id, option: i })} className="w-full p-4 text-left rounded-xl border-2 transition-all font-medium break-words"
+            <button key={i} aria-pressed={choice === i} onClick={() => setPicked({ question: question.id, option: i })} className="w-full p-4 max-sm:py-3 text-left rounded-xl border-2 transition-all font-medium break-words"
               style={choice === i ? { borderColor: 'var(--primary)', ...primary } : { borderColor: 'var(--border)', color: 'var(--text)' }}>{option}</button>
           ))}
-        </div>
-        <button onClick={send} disabled={choice === null || sending} className={button} style={primary}>
+        </FitPages>
+        <button onClick={send} disabled={choice === null || sending} className={`${button} max-sm:mt-3 max-sm:shrink-0 max-sm:py-3`} style={primary}>
           {sending ? 'Sending...' : index < poll.questions.length - 1 ? 'Next Question' : 'Finish Voting'}
         </button>
         {error && <p role="alert" className="mt-4 text-center" style={{ color: 'var(--error)' }}>{error}</p>}

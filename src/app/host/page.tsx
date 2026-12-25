@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery } from 'convex/react'
 import { api } from '../../../convex/_generated/api'
 import { draftProblem, errorText, getHostPolls, hostPath, resultsUrl, saveHostPoll, voteUrl } from '@/lib/polls'
-import { Countdown, Loading, Message, NoPoll, Results, Status } from '@/components/PollParts'
+import { Countdown, Loading, Message, NoPoll, resultCards, Status } from '@/components/PollParts'
+import { column, FitPages, screen } from '@/components/OnePage'
 
 function HostContent() {
   const router = useRouter()
@@ -22,6 +23,7 @@ function HostContent() {
   const [editQuestions, setEditQuestions] = useState<{ text: string; options: string[] }[]>([])
   const [isSaving, setIsSaving] = useState(false)
   const [editError, setEditError] = useState('')
+  const [show, setShow] = useState<{ block: number }>()
   const [showShareModal, setShowShareModal] = useState(false)
 
   // The host key comes from the private link, or from this browser if it made the poll.
@@ -94,7 +96,7 @@ function HostContent() {
     if (!code || !hostKey) return
     const problem = draftProblem(editTitle, editQuestions)
     setEditError(problem)
-    if (problem) return
+    if (problem) return setShow({ block: Number(problem.match(/^Question (\d+)/)?.[1] ?? 0) })
     setIsSaving(true)
     try {
       await editPoll({ code, hostKey, title: editTitle, questions: editQuestions })
@@ -120,19 +122,19 @@ function HostContent() {
   // Edit Mode
   if (isEditing) {
     return (
-      <div className="min-h-screen py-12 px-4" style={{ backgroundColor: 'var(--bg)' }}>
-        <div className="max-w-2xl mx-auto">
-          <button onClick={cancelEditing} className="mb-8 flex items-center gap-2" style={{ color: 'var(--text-muted)' }}
+      <div className={`min-h-screen py-12 px-4 ${screen}`} style={{ backgroundColor: 'var(--bg)' }}>
+        <div className={`max-w-2xl mx-auto ${column}`}>
+          <button onClick={cancelEditing} className="mb-8 flex items-center gap-2 max-sm:mb-0 max-sm:min-h-10 max-sm:self-start" style={{ color: 'var(--text-muted)' }}
             onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text)'}
             onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
           >
             <span>←</span> Cancel
           </button>
 
-          <h1 className="text-3xl font-bold mb-8" style={{ color: 'var(--text)' }}>Edit Poll</h1>
+          <h1 className="text-3xl font-bold mb-8 max-sm:mb-0 max-sm:text-xl" style={{ color: 'var(--text)' }}>Edit Poll</h1>
 
-          <div className="space-y-6">
-            <div className="rounded-2xl shadow-lg p-8" style={{ backgroundColor: 'var(--surface)' }}>
+          <FitPages label="Edit" show={show} className="space-y-6">
+            <div className="rounded-2xl shadow-lg p-8 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
               <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text)' }}>Poll Title</label>
               <input
                 type="text"
@@ -144,16 +146,16 @@ function HostContent() {
             </div>
 
             {editQuestions.map((question, qIndex) => (
-              <div key={qIndex} className="rounded-2xl shadow-lg p-6" style={{ backgroundColor: 'var(--surface)' }}>
+              <div key={qIndex} className="rounded-2xl shadow-lg p-6 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
                 <span className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>Question {qIndex + 1}</span>
                 <input
                   type="text"
                   value={question.text}
                   onChange={(e) => updateEditQuestion(qIndex, e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl focus:outline-none focus:ring-2 mt-2 mb-4"
+                  className="w-full px-4 py-3 rounded-xl focus:outline-none focus:ring-2 mt-2 mb-4 max-sm:mb-2 max-sm:py-2"
                   style={{ borderColor: 'var(--border)', borderWidth: '1px', borderStyle: 'solid', backgroundColor: 'var(--bg)', color: 'var(--text)' }}
                 />
-                <div className="space-y-2">
+                <div className={`space-y-2 ${question.options.length > 4 ? 'max-sm:grid max-sm:grid-cols-2 max-sm:gap-2 max-sm:space-y-0' : ''}`}>
                   {question.options.map((option, oIndex) => (
                     <div key={oIndex} className="flex gap-2">
                       <input
@@ -181,40 +183,44 @@ function HostContent() {
               </div>
             ))}
 
-            {editError && <p style={{ color: 'var(--error)', textAlign: 'center' }}>{editError}</p>}
+            </FitPages>
+
+            {editError && <p role="alert" className="sm:mt-6" style={{ color: 'var(--error)', textAlign: 'center' }}>{editError}</p>}
 
             <button
               onClick={saveEdits}
               disabled={isSaving}
-              className="w-full py-4 px-6 font-semibold rounded-xl transition-colors"
+              className="w-full shrink-0 py-4 px-6 font-semibold rounded-xl transition-colors max-sm:py-3 sm:mt-6"
               style={{ backgroundColor: 'var(--primary)', color: 'white' }}
               onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--primary-hover)'}
               onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'var(--primary)'}
             >
               Save Changes
             </button>
-          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen py-12 px-4" style={{ backgroundColor: 'var(--bg)' }}>
-      <div className="max-w-2xl mx-auto">
-        <button onClick={() => router.push('/')} className="mb-8 flex items-center gap-2" style={{ color: 'var(--text-muted)' }}
+    <div className={`min-h-screen py-12 px-4 ${screen}`} style={{ backgroundColor: 'var(--bg)' }}>
+      <div className={`max-w-2xl mx-auto ${column}`}>
+        <button onClick={() => router.push('/')} className="mb-8 flex items-center gap-2 max-sm:mb-0 max-sm:min-h-10 max-sm:self-start" style={{ color: 'var(--text-muted)' }}
           onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text)'}
           onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
         >
           <span>←</span> Back to Home
         </button>
 
-        {/* Header */}
-        <div className="rounded-2xl shadow-lg p-6 sm:p-8 mb-6" style={{ backgroundColor: 'var(--surface)' }}>
-          <div className="flex items-center justify-between mb-3 min-h-10"><Status poll={poll} /><Countdown poll={poll} /></div>
-          <h1 className="text-2xl font-bold mb-4 break-words" style={{ color: 'var(--text)' }}>{poll.title}</h1>
+        {error && <p role="alert" className="mb-6 text-center max-sm:mb-0" style={{ color: 'var(--error)' }}>{error}</p>}
 
-          <div className="rounded-xl p-6 text-center mb-6" style={{ backgroundColor: 'var(--bg)' }}>
+        <FitPages label="Poll" className="space-y-6">
+        {/* Header */}
+        <div className="rounded-2xl shadow-lg p-6 sm:p-8 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
+          <div className="flex items-center justify-between mb-3 min-h-10"><Status poll={poll} /><Countdown poll={poll} /></div>
+          <h1 className="text-2xl font-bold mb-4 break-words max-sm:mb-2 max-sm:text-lg" style={{ color: 'var(--text)' }}>{poll.title}</h1>
+
+          <div className="rounded-xl p-6 text-center mb-6 max-sm:mb-3 max-sm:p-3" style={{ backgroundColor: 'var(--bg)' }}>
             <p className="text-sm mb-2" style={{ color: 'var(--text-muted)' }}>Poll code</p>
             <p className="text-4xl font-mono font-bold tracking-wider" style={{ color: 'var(--primary)' }}>{poll.code}</p>
           </div>
@@ -243,15 +249,36 @@ function HostContent() {
           </div>
         </div>
 
-        {error && <p role="alert" className="mb-6 text-center" style={{ color: 'var(--error)' }}>{error}</p>}
+        {resultCards(poll, poll.voters)}
+
+        {/* Footer */}
+        <div className="rounded-2xl shadow-lg p-8 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Total votes</p>
+              <p className="text-3xl font-bold" style={{ color: 'var(--primary)' }}>{poll.totalVotes}</p>
+            </div>
+            {poll.isActive && (
+              <button onClick={handleClose} className="px-6 py-3 font-medium rounded-xl"
+                style={{ borderColor: 'var(--error)', borderWidth: '1px', borderStyle: 'solid', color: 'var(--error)' }}
+                onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--error)'}
+                onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+              >
+                Close Poll
+              </button>
+            )}
+          </div>
+          {!poll.isActive && <p className="text-center mt-4" style={{ color: 'var(--text-muted)' }}>This poll is closed</p>}
+        </div>
+        </FitPages>
 
         {/* Share Modal */}
         {showShareModal && (
           <div className="fixed inset-0 flex items-center justify-center p-4 z-50" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-            <div className="rounded-2xl shadow-lg p-8 max-w-md w-full" style={{ backgroundColor: 'var(--surface)' }}>
+            <div className="rounded-2xl shadow-lg p-8 max-sm:p-5 max-w-md w-full" style={{ backgroundColor: 'var(--surface)' }}>
               <div className="flex justify-between items-center mb-6">
                 <h2 className="text-xl font-bold" style={{ color: 'var(--text)' }}>Share Your Poll</h2>
-                <button onClick={() => setShowShareModal(false)} style={{ color: 'var(--text-muted)' }}
+                <button aria-label="Close" className="min-h-10 min-w-10 text-xl" onClick={() => setShowShareModal(false)} style={{ color: 'var(--text-muted)' }}
                   onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text)'}
                   onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                 >×</button>
@@ -274,27 +301,6 @@ function HostContent() {
           </div>
         )}
 
-        <Results poll={poll} voters={poll.voters} />
-
-        {/* Footer */}
-        <div className="mt-6 rounded-2xl shadow-lg p-8" style={{ backgroundColor: 'var(--surface)' }}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Total votes</p>
-              <p className="text-3xl font-bold" style={{ color: 'var(--primary)' }}>{poll.totalVotes}</p>
-            </div>
-            {poll.isActive && (
-              <button onClick={handleClose} className="px-6 py-3 font-medium rounded-xl"
-                style={{ borderColor: 'var(--error)', borderWidth: '1px', borderStyle: 'solid', color: 'var(--error)' }}
-                onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--error)'}
-                onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-              >
-                Close Poll
-              </button>
-            )}
-          </div>
-          {!poll.isActive && <p className="text-center mt-4" style={{ color: 'var(--text-muted)' }}>This poll is closed</p>}
-        </div>
       </div>
     </div>
   )

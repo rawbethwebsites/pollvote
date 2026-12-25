@@ -46,30 +46,28 @@ export const Status = ({ poll }: { poll: Poll }) => (
   </div>
 )
 
-export function Results({ poll, voters = [] }: { poll: Poll; voters?: { questionId: string; option: number; name: string }[] }) {
-  return (
-    <div className="space-y-6">
-      {poll.questions.map((q, index) => {
+/** One card a question, for FitPages to spread over pages. */
+export const resultCards = (poll: Poll, voters: { questionId: string; option: number; name: string }[] = []) => poll.questions.map((q, index) => {
         const most = Math.max(...q.counts, 1)
         return (
-          <div key={q.id} className="rounded-2xl shadow-lg p-6 sm:p-8" style={{ backgroundColor: 'var(--surface)' }}>
-            <div className="flex items-start justify-between gap-4 mb-4">
+          <div key={q.id} className="rounded-2xl shadow-lg p-6 sm:p-8 max-sm:p-4 max-sm:shadow" style={{ backgroundColor: 'var(--surface)' }}>
+            <div className="flex items-start justify-between gap-4 mb-4 max-sm:mb-2">
               <h2 className="text-lg font-bold min-w-0 break-words" style={{ color: 'var(--text)' }}>Q{index + 1}: {q.text}</h2>
               <div className="text-center shrink-0">
                 <div className="text-2xl font-bold" style={{ color: 'var(--primary)' }}>{q.total}</div>
                 <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{q.total === 1 ? 'vote' : 'votes'}</div>
               </div>
             </div>
-            <div className="space-y-3">
+            <div className="space-y-3 max-sm:space-y-1.5">
               {q.options.map((option, i) => {
                 const names = voters.filter(x => x.questionId === q.id && x.option === i).map(x => x.name)
                 return (
                   <div key={i}>
-                    <div className="flex justify-between gap-4 mb-1">
+                    <div className="flex justify-between gap-4 mb-1 max-sm:mb-0.5 max-sm:text-sm">
                       <span className="min-w-0 break-words" style={{ color: 'var(--text)' }}>{option}</span>
                       <span className="text-sm shrink-0" style={{ color: 'var(--text-muted)' }}>{q.counts[i]} ({q.total ? Math.round((q.counts[i] / q.total) * 100) : 0}%)</span>
                     </div>
-                    <div className="h-6 rounded-lg overflow-hidden" style={{ backgroundColor: 'var(--bg)' }}>
+                    <div className="h-6 max-sm:h-3 rounded-lg overflow-hidden" style={{ backgroundColor: 'var(--bg)' }}>
                       <div className="h-full rounded-lg transition-all duration-500" style={{ backgroundColor: 'var(--primary)', width: `${(q.counts[i] / most) * 100}%` }} />
                     </div>
                     {names.length > 0 && <p className="text-xs mt-1 break-words" style={{ color: 'var(--text-muted)' }}>{names.join(', ')}</p>}
@@ -79,7 +77,4 @@ export function Results({ poll, voters = [] }: { poll: Poll; voters?: { question
             </div>
           </div>
         )
-      })}
-    </div>
-  )
-}
+      })
